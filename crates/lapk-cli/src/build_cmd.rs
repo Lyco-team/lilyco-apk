@@ -113,6 +113,15 @@ pub fn build_apk(
     for abi in abis {
         let so_path = compile_cdylib(root, &cfg, &ndk, abi, release)?;
         natives.push(NativeInput { abi, so_path });
+        let jni_dir = root.join("jniLibs").join(abi.android_abi());
+        if let Ok(entries) = fs::read_dir(&jni_dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_file() && path.extension().and_then(|e| e.to_str()) == Some("so") {
+                    natives.push(NativeInput { abi, so_path: path });
+                }
+            }
+        }
     }
 
     let output = root.join(&cfg.build.output);
@@ -139,14 +148,10 @@ fn compile_cdylib(
 ) -> Result<PathBuf, CliError> {
     let linker = ndk_linker(ndk, abi, cfg.android.min_sdk)?;
     let target = abi.rust_target();
-    let env_key = format!(
-        "CARGO_TARGET_{}_LINKER",
-        target.to_uppercase().replace('-', "_")
-    );
-    let rustflags_key = format!(
-        "CARGO_TARGET_{}_RUSTFLAGS",
-        target.to_uppercase().replace('-', "_")
-    );
+    let target_upper = target.to_uppercase().replace('-', "_");
+    let target_lower = target.replace('-', "_");
+    let env_key = format!("CARGO_TARGET_{target_upper}_LINKER");
+    let rustflags_key = format!("CARGO_TARGET_{target_upper}_RUSTFLAGS");
     let manifest = root.join(&cfg.build.crate_dir).join("Cargo.toml");
 
     let mut cmd = Command::new("cargo");
@@ -163,6 +168,13 @@ fn compile_cdylib(
     }
     cmd.env(&env_key, &linker);
     cmd.env(&rustflags_key, "-C link-arg=-Wl,-z,max-page-size=16384");
+    cmd.env(format!("CC_{target_lower}"), &linker);
+    if let Some(bin_dir) = linker.parent() {
+        let ar = bin_dir.join("llvm-ar");
+        if ar.is_file() {
+            cmd.env(format!("AR_{target_lower}"), ar);
+        }
+    }
 
     let status = cmd.status().map_err(|e| CliError::Command {
         cmd: "cargo build".into(),
