@@ -1,0 +1,17 @@
+# lilyco-apk 应用打包与运行配置（零硬编码，外部可运维）
+[app]
+package = "org.lilyco.sample"
+label = "Lilyco Rust App"
+version_code = 1
+version_name = "0.1.0"
+
+[build]
+crate_dir = "examples/sample-app"
+lib_name = "app"
+web_dir = "web"
+output = "dist/sample-app.apk"
+
+[android]
+min_sdk = 24
+target_sdk = 34
+abis = ["x86_64"]

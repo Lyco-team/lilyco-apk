@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Lilyco Rust APK</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <p class="eyebrow">ZERO JDK · NO_STD + CDYLIB</p>
+      <h1 id="app-title">Lilyco Rust App</h1>
+    </div>
+    <button id="theme-btn" class="btn ghost" type="button" aria-label="切换明暗主题">明/暗</button>
+  </header>
+
+  <main class="container">
+    <section class="card">
+      <div class="card-head">
+        <h2>运行时状态</h2>
+        <span id="status-badge" class="badge">连接中…</span>
+      </div>
+      <dl class="facts">
+        <div><dt>平台</dt><dd id="rt-platform">—</dd></div>
+        <div><dt>架构</dt><dd id="rt-arch">—</dd></div>
+        <div><dt>no_std 核心</dt><dd id="rt-nostd">—</dd></div>
+      </dl>
+    </section>
+
+    <section class="card">
+      <h2>强类型笔记（原子落盘到 Android filesDir）</h2>
+      <form id="note-form" class="stack">
+        <input id="note-title" type="text" placeholder="输入标题（1–80 字）" maxlength="80" required>
+        <input id="note-body" type="text" placeholder="输入内容（可选）" maxlength="1000">
+        <button class="btn primary" type="submit">添加笔记</button>
+      </form>
+      <p id="notice" class="notice" hidden></p>
+      <ul id="note-list" class="note-list"></ul>
+    </section>
+
+    <section class="card">
+      <h2>强类型 Echo 校验</h2>
+      <form id="echo-form" class="row">
+        <input id="echo-input" type="text" placeholder="发送给 Rust no_std 核心" required>
+        <button class="btn" type="submit">发送</button>
+      </form>
+      <pre id="echo-out" class="code" hidden></pre>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>OpenAPI 3.1 契约</h2>
+        <a class="link" href="/openapi.json" target="_blank" rel="noopener">/openapi.json ↗</a>
+      </div>
+      <pre id="openapi-out" class="code">加载中…</pre>
+    </section>
+  </main>
+</body>
+</html>

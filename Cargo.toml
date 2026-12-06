@@ -1,0 +1,34 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/lapk-core",
+    "crates/lapk-packer",
+    "crates/lapk-runtime",
+    "crates/lapk-cli",
+    "examples/sample-app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Lyco-team/lilyco-apk"
+
+[workspace.dependencies]
+serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
+serde_json = { version = "1", default-features = false, features = ["alloc"] }
+thiserror = "2"
+toml = "0.8"
+clap = { version = "4", features = ["derive"] }
+rust-apk = { version = "1.0", default-features = false }
+rcgen = "0.13"
+jni = "0.21"
+lapk-core = { path = "crates/lapk-core", default-features = false }
+lapk-packer = { path = "crates/lapk-packer" }
+lapk-runtime = { path = "crates/lapk-runtime" }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true

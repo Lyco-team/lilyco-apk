@@ -1,0 +1,14 @@
+[package]
+name = "lapk-packer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure-Rust Android APK packager, AXML compiler & v2/v3 signer (zero JDK/Gradle)"
+
+[dependencies]
+lapk-core = { workspace = true }
+rust-apk = { workspace = true }
+# Workaround: rust-apk 1.0.0 expects rsa::pkcs1v15 under rsa 0.10 feature unification
+rsa = { version = "0.10", features = ["pkcs1v15"] }
+rcgen = { workspace = true }
+thiserror = { workspace = true }

@@ -1,0 +1,17 @@
+[package]
+name = "lapk-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Zero-JDK/Gradle pure-Rust Android APK scaffold & builder CLI (lapk)"
+
+[[bin]]
+name = "lapk"
+path = "src/main.rs"
+
+[dependencies]
+clap = { workspace = true }
+lapk-core = { workspace = true, features = ["std"] }
+lapk-packer = { workspace = true }
+thiserror = { workspace = true }
+toml = { workspace = true }
