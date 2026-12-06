@@ -1,0 +1,15 @@
+[package]
+name = "lapk-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Lightweight loopback OpenAPI/REST + Android cdylib JNI runtime for lilyco-apk"
+
+[dependencies]
+lapk-core = { workspace = true, features = ["std"] }
+serde = { workspace = true, features = ["std"] }
+serde_json = { workspace = true, features = ["std"] }
+thiserror = { workspace = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { workspace = true }
