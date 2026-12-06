@@ -23,9 +23,9 @@ clap = { version = "4", features = ["derive"] }
 rust-apk = { version = "1.0", default-features = false }
 rcgen = "0.13"
 jni = "0.21"
-lapk-core = { path = "crates/lapk-core", default-features = false }
-lapk-packer = { path = "crates/lapk-packer" }
-lapk-runtime = { path = "crates/lapk-runtime" }
+lapk-core = { version = "0.1.0", path = "crates/lapk-core", default-features = false }
+lapk-packer = { version = "0.1.0", path = "crates/lapk-packer" }
+lapk-runtime = { version = "0.1.0", path = "crates/lapk-runtime" }
 
 [profile.release]
 opt-level = "z"
