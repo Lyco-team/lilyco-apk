@@ -6,17 +6,19 @@ use std::thread;
 use lapk_core::{CreateNoteReq, EchoReq, NoteBook, RuntimeInfo};
 use serde::Serialize;
 
+use crate::router::ApiRouter;
 use crate::store::NoteStore;
 use crate::StaticFile;
 
 const MAX_BODY_BYTES: usize = 64 * 1024;
 
-/// 共享服务上下文（Rule of 4: 4 fields）。
+/// 共享服务上下文（Rule of 4: 4 fields + 可选自定义路由表）。
 pub struct ServerState {
     pub app_name: String,
     pub store: NoteStore,
     pub assets: &'static [StaticFile],
     pub platform: &'static str,
+    pub custom: ApiRouter,
 }
 
 #[derive(Serialize)]
@@ -96,13 +98,18 @@ fn dispatch(stream: &mut TcpStream, method: &str, path: &str, body: &[u8], state
         write_raw(stream, 204, "text/plain", b"");
         return;
     }
+    if let Some(handler) = state.custom.find(method, path) {
+        let (status, bytes) = handler(body);
+        write_raw(stream, status, "application/json; charset=utf-8", &bytes);
+        return;
+    }
     match (method, path) {
         ("GET", "/healthz") => write_raw(stream, 204, "text/plain", b""),
         ("GET", "/openapi.json") => write_raw(
             stream,
             200,
             "application/json; charset=utf-8",
-            openapi_spec(&state.app_name).as_bytes(),
+            openapi_spec(&state.app_name, &state.custom).as_bytes(),
         ),
         ("GET", "/api/info") => {
             let info = RuntimeInfo {
@@ -250,20 +257,29 @@ fn write_raw(stream: &mut TcpStream, status: u16, content_type: &str, body: &[u8
     }
 }
 
-fn openapi_spec(title: &str) -> String {
+fn openapi_spec(title: &str, custom: &ApiRouter) -> String {
+    let mut paths = serde_json::Map::new();
+    paths.insert(
+        "/healthz".into(),
+        serde_json::json!({ "get": { "summary": "存活检查" } }),
+    );
+    paths.insert(
+        "/api/info".into(),
+        serde_json::json!({ "get": { "summary": "运行时平台与 no_std 核心信息" } }),
+    );
+    for r in custom.entries() {
+        let key = r.method.to_lowercase();
+        let entry = paths
+            .entry(r.path.clone())
+            .or_insert_with(|| serde_json::json!({}));
+        if let Some(obj) = entry.as_object_mut() {
+            obj.insert(key, serde_json::json!({ "summary": "自定义业务端点" }));
+        }
+    }
     serde_json::json!({
         "openapi": "3.1.0",
         "info": { "title": title, "version": "0.1.0" },
-        "paths": {
-            "/healthz": { "get": { "summary": "存活检查" } },
-            "/api/info": { "get": { "summary": "运行时平台与 no_std 核心信息" } },
-            "/api/notes": {
-                "get": { "summary": "列出全部笔记" },
-                "post": { "summary": "创建强类型笔记（原子落盘）" }
-            },
-            "/api/notes/{id}": { "delete": { "summary": "按 ID 删除笔记" } },
-            "/api/echo": { "post": { "summary": "强类型回显校验" } }
-        }
+        "paths": paths
     })
     .to_string()
 }

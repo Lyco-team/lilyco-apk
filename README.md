@@ -1,30 +1,55 @@
 # lilyco-apk (`lapk`)
 
-**不装 JDK / Gradle / Android Studio 的纯 Rust Android APK 脚手架**：底层 `#![no_std]` 核心 + `cdylib` 动态库 + 本地 Rust HTTP/OpenAPI 服务 + 通用 WebView 承载任意现代前端。
+**不装 JDK / Gradle / Android Studio 的纯 Rust Android APK 脚手架**：底层 `#![no_std]` 核心 + `cdylib` 动态库 + 本地 Rust HTTP/OpenAPI 服务 + 通用 WebView 承载任意现代前端（React / Vue / Svelte / 原生 HTML）。
 
-## 核心架构
-
-- **`crates/lapk-core` (`#![no_std]` + `alloc`)**：纯领域模型、强类型配置校验（`#[serde(deny_unknown_fields)]`）与业务逻辑，可跨 Android `cdylib`、Linux 桌面、WASM、嵌入式复用。
-- **`crates/lapk-packer`**：基于 `rust-apk` + `rcgen` 的 100% 纯 Rust APK 打包、二进制 AXML 编译、16 KiB ELF 对齐、APK Signature Scheme v2/v3 签名与验签引擎，内嵌 5.4 KB 一次性预编译通用 WebView 壳（`shell.dex`）。
-- **`crates/lapk-runtime`**：轻量 Rust loopback HTTP/1.1 + OpenAPI 3.1 运行时与 Android JNI `nativeStart` 桥接（断电原子落盘、零 UI 硬拼）。
-- **`crates/lapk-cli` (`lapk`)**：`lapk doctor` / `lapk new` / `lapk build` / `lapk run`。
-- **`examples/sample-app` + `web/`**：真实样板 `cdylib` (`libapp.so`) 与独立响应式前端。
-
-## 快速上手
+## 1. 安装 `lapk`（支持 `cargo binstall` 秒装）
 
 ```bash
-# 1. 检查 NDK 与 Waydroid / ADB 环境
-cargo run -p lapk-cli -- doctor
+# 推荐：预编译二进制秒装（发版 v* tag 后可用）
+cargo binstall --git https://github.com/Lyco-team/lilyco-apk lapk-cli
 
-# 2. 纯 Rust 编译 cdylib + 打包 + v2/v3 签名（无需 JDK / Gradle / Android Studio）
-cargo run -p lapk-cli -- build --config config/lapk.toml --release
-
-# 3. 直接安装并启动到本机 Waydroid
-cargo run -p lapk-cli -- run --config config/lapk.toml --release --serial 192.168.240.112:5555
-
-# 4. 平时 95% 开发可在 Linux 桌面热调（无需连手机）
-cargo run -p sample-app
+# 或源码安装
+cargo install --git https://github.com/Lyco-team/lilyco-apk.git lapk-cli
 ```
+
+## 2. 创建你的零 Java Android 应用
+
+```bash
+lapk new my-app
+cd my-app
+```
+
+生成的项目包含：
+- `src/lib.rs`：用 `ApiRouter::new().post("/api/greet", ...)` 注册你自己的强类型 Rust API（零宏、100% 编译器推导）
+- `web/index.html`：独立前端（可随时替换成 Vite + React / Vue / OpenUI，把产物放 `web/` 即可）
+- `lapk.toml`：包名、应用名、版本号、目标 ABI 外置配置
+- `.github/workflows/android.yml`：**即使本机没装 NDK**，push 到 GitHub 也能自动产出签名 APK
+
+## 3. 本机构建 & 装上手机 / Waydroid
+
+只需添加 Rust Android 目标 + 解压一份 Android NDK（无需 JDK / Gradle / Android Studio）：
+
+```bash
+rustup target add aarch64-linux-android x86_64-linux-android
+export ANDROID_NDK_HOME=/path/to/android-ndk-r27d
+
+# 检查环境
+lapk doctor
+
+# 纯 Rust 编译 cdylib + 16 KiB 对齐 + V2/V3 签名，直接产出 ~600 KB APK
+lapk build --config lapk.toml --release
+
+# 一条命令安装并启动到手机或 Waydroid
+lapk run --config lapk.toml --release --serial <设备ID>
+```
+
+## 仓库架构
+
+- **`crates/lapk-core`**（`#![no_std]` + `alloc`）：纯领域模型与强类型配置校验
+- **`crates/lapk-packer`**：基于 `rust-apk` + `rcgen` 的纯 Rust APK 打包、二进制 AXML、16 KiB 对齐与 V2/V3 签名引擎，内嵌 5.4 KB 通用 WebView 壳（`shell.dex`）
+- **`crates/lapk-runtime`**：轻量 loopback HTTP/1.1 + OpenAPI 3.1 + `ApiRouter` + Android JNI `nativeStart` 桥接
+- **`crates/lapk-cli`**（`lapk`）：脚手架与打包 CLI（内置 `[package.metadata.binstall]`）
+- **`examples/sample-app` + `web/`**：实机验收样板（支持 `cargo run -p sample-app` 桌面预览）
 
 ## License
 

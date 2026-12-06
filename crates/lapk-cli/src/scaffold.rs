@@ -14,6 +14,8 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 lapk-runtime = { git = "https://github.com/Lyco-team/lilyco-apk.git" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
@@ -34,16 +36,41 @@ output = "dist/@NAME@.apk"
 [android]
 min_sdk = 24
 target_sdk = 34
-abis = ["x86_64", "arm64-v8a"]
+abis = ["arm64-v8a", "x86_64"]
 "#;
 
-const APP_LIB_RS: &str = r#"use lapk_runtime::StaticFile;
+const APP_LIB_RS: &str = r#"use lapk_runtime::{ApiRouter, StaticFile};
+use serde::{Deserialize, Serialize};
 
 pub const WEB_ASSETS: &[StaticFile] = &[StaticFile {
     path: "/index.html",
     content_type: "text/html; charset=utf-8",
     bytes: include_bytes!("../web/index.html"),
 }];
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GreetReq {
+    name: String,
+}
+
+#[derive(Serialize)]
+struct GreetResp {
+    greeting: String,
+}
+
+/// 在这里注册你的强类型 Rust API（桌面与 Android cdylib 共用）。
+pub fn router() -> ApiRouter {
+    ApiRouter::new().post("/api/greet", |req: GreetReq| {
+        let name = req.name.trim();
+        if name.is_empty() {
+            return Err("name 不能为空".into());
+        }
+        Ok(GreetResp {
+            greeting: format!("Hello from Rust cdylib, {name}!"),
+        })
+    })
+}
 
 #[cfg(target_os = "android")]
 #[no_mangle]
@@ -53,7 +80,7 @@ pub extern "system" fn Java_org_lilyco_shell_WebViewActivity_nativeStart<'local>
     files_dir: jni::objects::JString<'local>,
     _cache_dir: jni::objects::JString<'local>,
 ) -> jni::sys::jstring {
-    lapk_runtime::android_native_start(env, files_dir, "@LABEL@", WEB_ASSETS)
+    lapk_runtime::android_native_start_with_router(env, files_dir, "@LABEL@", WEB_ASSETS, router())
 }
 "#;
 
@@ -65,13 +92,53 @@ const APP_WEB_HTML: &str = r#"<!doctype html>
 <body style="font-family:system-ui,sans-serif;background:#111;color:#f4ede2;padding:24px">
   <h1>@LABEL@</h1>
   <p id="status">正在连接 Rust cdylib…</p>
+  <form id="f" style="display:flex;gap:8px;margin-top:16px">
+    <input id="name" placeholder="输入名字" required style="min-height:44px;font-size:16px;padding:0 12px;border-radius:8px;border:1px solid #444;background:#1d1b1b;color:#f4ede2;flex:1">
+    <button style="min-height:44px;padding:0 18px;border-radius:8px;border:0;background:#e3b384;color:#231810;font-weight:700">调用 Rust</button>
+  </form>
+  <pre id="out" style="margin-top:12px"></pre>
   <script>
     fetch("/api/info").then(r=>r.json()).then(d=>{
       document.getElementById("status").textContent = `${d.app} · ${d.platform} (${d.arch}) · no_std=${d.no_std_core}`;
     });
+    document.getElementById("f").addEventListener("submit", async e => {
+      e.preventDefault();
+      const res = await fetch("/api/greet", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({name: document.getElementById("name").value})
+      });
+      document.getElementById("out").textContent = await res.text();
+    });
   </script>
 </body>
 </html>
+"#;
+
+const APP_ANDROID_CI: &str = r#"name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+      - name: Install lapk via cargo-binstall
+        uses: cargo-bins/cargo-binstall@main
+      - run: cargo binstall --no-confirm --git https://github.com/Lyco-team/lilyco-apk lapk-cli || cargo install --git https://github.com/Lyco-team/lilyco-apk lapk-cli
+      - name: Build signed APK (Zero JDK / Zero Gradle)
+        run: lapk build --config lapk.toml --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: @NAME@-apk
+          path: dist/@NAME@.apk
 "#;
 
 pub fn scaffold_project(name: &str, parent: &Path) -> Result<PathBuf, CliError> {
@@ -103,6 +170,10 @@ pub fn scaffold_project(name: &str, parent: &Path) -> Result<PathBuf, CliError> 
         (dir.join("lapk.toml"), sub(APP_LAPK_TOML)),
         (dir.join("src/lib.rs"), sub(APP_LIB_RS)),
         (dir.join("web/index.html"), sub(APP_WEB_HTML)),
+        (
+            dir.join(".github/workflows/android.yml"),
+            sub(APP_ANDROID_CI),
+        ),
     ];
     for (path, content) in files {
         if let Some(p) = path.parent() {
@@ -117,4 +188,26 @@ pub fn scaffold_project(name: &str, parent: &Path) -> Result<PathBuf, CliError> 
         })?;
     }
     Ok(dir)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scaffolds_custom_router_and_cloud_ci() {
+        let dir = std::env::temp_dir().join("lapk-scaffold-test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("mkdir");
+        let out = scaffold_project("my-demo", &dir).expect("scaffold ok");
+        assert!(out.join("Cargo.toml").is_file());
+        assert!(out.join("lapk.toml").is_file());
+        assert!(out.join("src/lib.rs").is_file());
+        assert!(out.join("web/index.html").is_file());
+        assert!(out.join(".github/workflows/android.yml").is_file());
+        let lib = fs::read_to_string(out.join("src/lib.rs")).expect("read lib");
+        assert!(lib.contains("ApiRouter::new()"));
+        assert!(!lib.contains("@LABEL@"));
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
