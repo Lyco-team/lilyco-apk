@@ -25,7 +25,7 @@ rcgen = "0.13"
 jni = "0.21"
 lapk-core = { version = "0.1.0", path = "crates/lapk-core", default-features = false }
 lapk-packer = { version = "0.1.0", path = "crates/lapk-packer" }
-lapk-runtime = { version = "0.1.0", path = "crates/lapk-runtime" }
+lapk-runtime = { version = "0.1.1", path = "crates/lapk-runtime" }
 
 [profile.release]
 opt-level = "z"

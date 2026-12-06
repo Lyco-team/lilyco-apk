@@ -10,7 +10,7 @@ use crate::router::ApiRouter;
 use crate::store::NoteStore;
 use crate::StaticFile;
 
-const MAX_BODY_BYTES: usize = 64 * 1024;
+const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
 
 /// 共享服务上下文（Rule of 4: 4 fields + 可选自定义路由表）。
 pub struct ServerState {
@@ -80,7 +80,7 @@ fn handle_connection(mut stream: TcpStream, state: &ServerState) {
             &ErrorBody {
                 ok: false,
                 code: "body_too_large",
-                message: "请求体超过 64 KiB 上限",
+                message: "请求体超过 16 MiB 上限",
             },
         );
         return;
