@@ -3,6 +3,7 @@ name = "lapk-runtime"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 description = "Lightweight loopback OpenAPI/REST + Android cdylib JNI runtime for lilyco-apk"
 
 [dependencies]

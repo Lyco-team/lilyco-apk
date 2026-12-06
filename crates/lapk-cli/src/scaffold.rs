@@ -13,7 +13,7 @@ name = "app"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-lapk-runtime = { git = "https://github.com/Lyco-team/lilyco-apk.git" }
+lapk-runtime = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
@@ -84,6 +84,93 @@ pub extern "system" fn Java_org_lilyco_shell_WebViewActivity_nativeStart<'local>
 }
 "#;
 
+const APP_WEB_PACKAGE_JSON: &str = r#"{
+  "name": "@NAME@-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "gen:api": "openapi-typescript http://127.0.0.1:4820/openapi.json -o src/api.d.ts"
+  },
+  "dependencies": {
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.6.0",
+    "typescript": "^5.7.0",
+    "vite": "^6.0.0"
+  }
+}
+"#;
+
+const APP_WEB_SCHEMA_TS: &str = r#"import { z } from "zod";
+
+/** 与 Rust 侧 #[serde(deny_unknown_fields)] 双向对齐的运行时契约 */
+export const RuntimeInfoSchema = z
+  .object({
+    app: z.string(),
+    platform: z.string(),
+    arch: z.string(),
+    no_std_core: z.boolean(),
+  })
+  .strict();
+
+export const GreetReqSchema = z
+  .object({
+    name: z.string().trim().min(1, "名字不能为空").max(64, "名字过长"),
+  })
+  .strict();
+
+export const GreetRespSchema = z
+  .object({
+    greeting: z.string(),
+  })
+  .strict();
+
+export type RuntimeInfo = z.infer<typeof RuntimeInfoSchema>;
+export type GreetReq = z.infer<typeof GreetReqSchema>;
+export type GreetResp = z.infer<typeof GreetRespSchema>;
+"#;
+
+const APP_WEB_MAIN_TS: &str = r#"import { GreetReqSchema, GreetRespSchema, RuntimeInfoSchema } from "./schema";
+
+async function postJson<T>(url: string, payload: unknown, outSchema: { parse: (v: unknown) => T }): Promise<T> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data: unknown = await res.json();
+  if (!res.ok) throw new Error(String((data as { message?: string })?.message ?? `HTTP ${res.status}`));
+  return outSchema.parse(data);
+}
+
+async function boot() {
+  const statusEl = document.getElementById("status")!;
+  const outEl = document.getElementById("out")!;
+  const form = document.getElementById("f") as HTMLFormElement;
+  const input = document.getElementById("name") as HTMLInputElement;
+
+  const info = RuntimeInfoSchema.parse(await (await fetch("/api/info")).json());
+  statusEl.textContent = `${info.app} · ${info.platform} (${info.arch}) · no_std=${info.no_std_core}`;
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const req = GreetReqSchema.parse({ name: input.value });
+      const resp = await postJson("/api/greet", req, GreetRespSchema);
+      outEl.textContent = resp.greeting;
+    } catch (err) {
+      outEl.textContent = err instanceof Error ? err.message : String(err);
+    }
+  });
+}
+
+void boot();
+"#;
+
 const APP_WEB_HTML: &str = r#"<!doctype html>
 <html lang="zh-CN">
 <meta charset="utf-8">
@@ -97,20 +184,7 @@ const APP_WEB_HTML: &str = r#"<!doctype html>
     <button style="min-height:44px;padding:0 18px;border-radius:8px;border:0;background:#e3b384;color:#231810;font-weight:700">调用 Rust</button>
   </form>
   <pre id="out" style="margin-top:12px"></pre>
-  <script>
-    fetch("/api/info").then(r=>r.json()).then(d=>{
-      document.getElementById("status").textContent = `${d.app} · ${d.platform} (${d.arch}) · no_std=${d.no_std_core}`;
-    });
-    document.getElementById("f").addEventListener("submit", async e => {
-      e.preventDefault();
-      const res = await fetch("/api/greet", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({name: document.getElementById("name").value})
-      });
-      document.getElementById("out").textContent = await res.text();
-    });
-  </script>
+  <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
 "#;
@@ -132,7 +206,7 @@ jobs:
           targets: aarch64-linux-android,x86_64-linux-android
       - name: Install lapk via cargo-binstall
         uses: cargo-bins/cargo-binstall@main
-      - run: cargo binstall --no-confirm --git https://github.com/Lyco-team/lilyco-apk lapk-cli || cargo install --git https://github.com/Lyco-team/lilyco-apk lapk-cli
+      - run: cargo binstall --no-confirm lapk-cli
       - name: Build signed APK (Zero JDK / Zero Gradle)
         run: lapk build --config lapk.toml --release
       - uses: actions/upload-artifact@v4
@@ -169,7 +243,10 @@ pub fn scaffold_project(name: &str, parent: &Path) -> Result<PathBuf, CliError> 
         (dir.join("Cargo.toml"), sub(APP_CARGO_TOML)),
         (dir.join("lapk.toml"), sub(APP_LAPK_TOML)),
         (dir.join("src/lib.rs"), sub(APP_LIB_RS)),
+        (dir.join("web/package.json"), sub(APP_WEB_PACKAGE_JSON)),
         (dir.join("web/index.html"), sub(APP_WEB_HTML)),
+        (dir.join("web/src/schema.ts"), sub(APP_WEB_SCHEMA_TS)),
+        (dir.join("web/src/main.ts"), sub(APP_WEB_MAIN_TS)),
         (
             dir.join(".github/workflows/android.yml"),
             sub(APP_ANDROID_CI),
@@ -195,7 +272,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn scaffolds_custom_router_and_cloud_ci() {
+    fn scaffolds_custom_router_zod_frontend_and_cloud_ci() {
         let dir = std::env::temp_dir().join("lapk-scaffold-test");
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("mkdir");
@@ -203,11 +280,16 @@ mod tests {
         assert!(out.join("Cargo.toml").is_file());
         assert!(out.join("lapk.toml").is_file());
         assert!(out.join("src/lib.rs").is_file());
-        assert!(out.join("web/index.html").is_file());
+        assert!(out.join("web/package.json").is_file());
+        assert!(out.join("web/src/schema.ts").is_file());
+        assert!(out.join("web/src/main.ts").is_file());
         assert!(out.join(".github/workflows/android.yml").is_file());
-        let lib = fs::read_to_string(out.join("src/lib.rs")).expect("read lib");
-        assert!(lib.contains("ApiRouter::new()"));
-        assert!(!lib.contains("@LABEL@"));
+        let cargo = fs::read_to_string(out.join("Cargo.toml")).expect("read cargo");
+        assert!(cargo.contains("lapk-runtime = \"0.1\""));
+        assert!(!cargo.contains("git ="));
+        let schema = fs::read_to_string(out.join("web/src/schema.ts")).expect("read schema");
+        assert!(schema.contains("from \"zod\""));
+        assert!(schema.contains(".strict()"));
         let _ = fs::remove_dir_all(&dir);
     }
 }
