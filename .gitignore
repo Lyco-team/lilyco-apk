@@ -1,0 +1,6 @@
+/target
+/dist
+*.apk
+*.pem
+*.jks
+.DS_Store
